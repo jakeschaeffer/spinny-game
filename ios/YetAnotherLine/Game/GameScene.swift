@@ -2,8 +2,18 @@ import SpriteKit
 import UIKit
 
 /// Renders a `GameWorld` and feeds it touches. The scene matches the view's size in points; the world
-/// layer and the screen-fixed layer are scaled so the 400-unit-wide playfield spans the screen exactly.
+/// layer and the screen-fixed layer are scaled so the 400-unit-wide playfield spans a phone's screen
+/// exactly. On a wide screen (Apple TV) the playfield is a column in the middle and the starfield
+/// carries on to either side.
 final class GameScene: SKScene {
+    /// The widest the playfield gets, as a fraction of the view's height.
+    static let maxPlayfieldAspect: CGFloat = 0.6
+
+    /// The playfield's width in view points.
+    static func playfieldWidth(in size: CGSize) -> CGFloat {
+        min(size.width, size.height * maxPlayfieldAspect)
+    }
+
     enum Mode {
         /// Menu backdrop: the autopilot flies a silent demo run.
         case attract
@@ -32,6 +42,11 @@ final class GameScene: SKScene {
     var physics = Physics() {
         didSet { world.physics = physics }
     }
+    /// Real seconds between the game drawing a frame and the player's reaction to it arriving back:
+    /// the TV's picture processing plus the remote. Inputs are applied that far in the past. See `applyInput`.
+    var inputDelay: TimeInterval = 0
+    /// Recent states of the world, oldest first, for applying an input in the past.
+    private var history: [GameWorld] = []
 
     private(set) var mode: Mode = .attract
     /// Whether the run is the learning mode: no best scores, a finish line, and the orbit guide always on.
@@ -40,7 +55,8 @@ final class GameScene: SKScene {
     private var isGamePaused = false
     private var lastUpdateTime: TimeInterval?
     private var clock: TimeInterval = 0
-    private var touchesDown = Set<UITouch>()
+    /// Everything holding right now: fingers on a phone, the remote's touch surface and buttons on Apple TV.
+    private var holds = Set<AnyHashable>()
     private var shakeRemaining: TimeInterval = 0
     private var shakeStrength: CGFloat = 0
     private var reportedScore = -1
@@ -78,13 +94,16 @@ final class GameScene: SKScene {
     private var bestLine: SKNode?
     /// Points per world unit.
     private var unit: CGFloat = 1
-    /// Height of the view in world units.
+    /// Size of the view in world units.
     private var visibleHeight: CGFloat { size.height / unit }
+    private var visible: CGSize { CGSize(width: size.width / unit, height: visibleHeight) }
     /// How fast a live run plays: the game speed setting times the mode's own speed.
     private var runSpeed: CGFloat { speedMultiplier * CGFloat(world.rules.speed) }
 
     #if DEBUG
     private let debugAutopilot = ProcessInfo.processInfo.arguments.contains("-autopilot")
+    /// `-perf` prints the frame rate every few seconds, to measure on a real device.
+    private var perf: PerfProbe? = ProcessInfo.processInfo.arguments.contains("-perf") ? PerfProbe() : nil
     /// `-eggs` shows the easter eggs at a tenth of their heights, to check them quickly.
     private let eggHeightScale = ProcessInfo.processInfo.arguments.contains("-eggs") ? 10 : 1
     #else
@@ -93,7 +112,7 @@ final class GameScene: SKScene {
     #endif
 
     override init(size: CGSize) {
-        world = GameWorld(viewHeight: size.height * GameWorld.Tuning.width / max(size.width, 1),
+        world = GameWorld(viewHeight: size.height * GameWorld.Tuning.width / max(GameScene.playfieldWidth(in: size), 1),
                           seed: .random(in: 0...UInt64.max))
         super.init(size: size)
         scaleMode = .resizeFill
@@ -138,10 +157,10 @@ final class GameScene: SKScene {
 
     private func layoutForSize() {
         guard size.width > 0, size.height > 0 else { return }
-        unit = size.width / GameWorld.Tuning.width
+        unit = GameScene.playfieldWidth(in: size) / GameWorld.Tuning.width
         worldLayer.setScale(unit)
         screenLayer.setScale(unit)
-        let visible = CGSize(width: GameWorld.Tuning.width, height: visibleHeight)
+        let visible = visible
         backdrop.build(for: visible)
         walls.layout(height: visible.height)
         flash.size = CGSize(width: visible.width + 60, height: visible.height + 60)
@@ -180,7 +199,7 @@ final class GameScene: SKScene {
 
     /// The lesson is passed: the autopilot takes over and flies on behind the results card.
     func finishLesson() {
-        touchesDown.removeAll()
+        holds.removeAll()
         mode = .attract
         bumpers = false
     }
@@ -188,7 +207,7 @@ final class GameScene: SKScene {
     func setGamePaused(_ paused: Bool) {
         isGamePaused = paused
         isPaused = paused
-        touchesDown.removeAll()
+        holds.removeAll()
         lastUpdateTime = nil
     }
 
@@ -199,7 +218,7 @@ final class GameScene: SKScene {
         world = GameWorld(viewHeight: visibleHeight, seed: .random(in: 0...UInt64.max), physics: physics, rules: rules)
         world.timeScale = Double(runSpeed)
         world.bumpers = bumpers
-        touchesDown.removeAll()
+        holds.removeAll()
         clock = 0
         reportedScore = -1
         reportedCombo = -1
@@ -236,6 +255,7 @@ final class GameScene: SKScene {
             node.removeAllActions()
             node.alpha = 1
         }
+        history.removeAll()
         trace = Trace()
         traceNode.reset()
         shownEggs.removeAll()
@@ -251,40 +271,88 @@ final class GameScene: SKScene {
 
     // MARK: Input
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    /// Something started holding. The comet latches on the first hold and stays latched until the last ends.
+    /// `age` is how long ago the input happened, in real seconds, when that's known.
+    func holdBegan(_ id: AnyHashable, age: TimeInterval = 0) {
         guard mode == .playing, !isGamePaused else { return }
-        let wasIdle = touchesDown.isEmpty
-        touchesDown.formUnion(touches)
-        if wasIdle { pressDown() }
+        let wasIdle = holds.isEmpty
+        holds.insert(id)
+        if wasIdle { pressDown(delay: inputDelay + age) }
+    }
+
+    func holdEnded(_ id: AnyHashable, age: TimeInterval = 0) {
+        guard holds.remove(id) != nil else { return }
+        if holds.isEmpty, mode == .playing { liftUp(delay: inputDelay + age) }
+    }
+
+    // On Apple TV the remote's touches and clicks arrive through `RemoteWindow` instead.
+    #if !os(tvOS)
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        touches.forEach { holdBegan($0) }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        liftTouches(touches)
+        touches.forEach { holdEnded($0) }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        liftTouches(touches)
+        touches.forEach { holdEnded($0) }
     }
+    #endif
 
-    private func liftTouches(_ touches: Set<UITouch>) {
-        guard !touchesDown.isEmpty else { return }
-        touchesDown.subtract(touches)
-        if touchesDown.isEmpty, mode == .playing { liftUp() }
-    }
-
-    private func pressDown() {
-        handle(world.press())
+    private func pressDown(delay: TimeInterval = 0) {
+        applyInput(delay: delay) { $0.press() }
         player.setHolding(true)
     }
 
-    private func liftUp() {
-        handle(world.release())
+    private func liftUp(delay: TimeInterval = 0) {
+        applyInput(delay: delay) { $0.release() }
         player.setHolding(false)
+    }
+
+    /// Applies a press or release `delay` real seconds in the past, then replays the world up to now.
+    ///
+    /// On a TV the player reacts to a picture that is already old, and the reaction takes time to come
+    /// back. Letting go "now" would launch from wherever the comet has swung to since, tens of degrees
+    /// round from where the player saw it. So the world goes back to what was on screen at the time,
+    /// takes the input there, and catches up. The comet ends a few units from where it was drawn, on
+    /// the path the player meant.
+    private func applyInput(delay: TimeInterval, _ input: (inout GameWorld) -> [WorldEvent]) {
+        let lag = min(max(delay, 0), GameScene.maxInputDelay) * Double(runSpeed)
+        // History starts again at each input, so this never goes back past the previous one.
+        guard lag > 0.002, !world.isDead, var past = history.last(where: { $0.time <= world.time - lag }) ?? history.first,
+              past.time < world.time else {
+            handle(input(&world))
+            history.removeAll()
+            return
+        }
+        let now = world.time
+        var events = GameScene.run(&past, until: now - lag)
+        events += input(&past)
+        events += GameScene.run(&past, until: now)
+        world = past
+        history.removeAll()
+        handle(events)
+    }
+
+    /// The longest delay worth correcting for. Past this the comet's jump would show.
+    static let maxInputDelay: TimeInterval = 0.3
+
+    private static func run(_ world: inout GameWorld, until time: TimeInterval) -> [WorldEvent] {
+        var events: [WorldEvent] = []
+        while !world.isDead, time - world.time > 1e-6 {
+            events += world.step(min(GameWorld.Tuning.fixedStep, time - world.time))
+        }
+        return events
     }
 
     // MARK: Frame loop
 
     override func update(_ currentTime: TimeInterval) {
+        #if DEBUG
+        let updateStarted = CACurrentMediaTime()
+        defer { perf?.frame(at: currentTime, updateTook: CACurrentMediaTime() - updateStarted, scene: self) }
+        #endif
         let dt = min(currentTime - (lastUpdateTime ?? currentTime), 1.0 / 20.0)
         lastUpdateTime = currentTime
         if isGamePaused {
@@ -328,6 +396,11 @@ final class GameScene: SKScene {
         if !world.isDead {
             trail.add(world.player, at: clock)
             if mode == .playing { recordTrace(world.player) }
+        }
+        if mode == .playing, inputDelay > 0, !world.isDead {
+            history.append(world)
+            let oldest = world.time - GameScene.maxInputDelay * Double(runSpeed) - 0.1
+            if let keep = history.lastIndex(where: { $0.time <= oldest }), keep > 0 { history.removeFirst(keep) }
         }
     }
 
@@ -536,7 +609,7 @@ final class GameScene: SKScene {
                 banner("NEW BEST")
             }
             if !isLesson {
-                let visible = CGSize(width: GameWorld.Tuning.width, height: visibleHeight)
+                let visible = visible
                 for egg in EasterEgg.due(at: score * eggHeightScale, shown: shownEggs) {
                     shownEggs.insert(egg)
                     eggLayer.addChild(egg.makeNode(visible: visible))
@@ -634,3 +707,40 @@ final class GameScene: SKScene {
         ]))
     }
 }
+
+#if DEBUG
+/// Counts frames and prints a summary every three seconds: frames per second, the longest gap between
+/// frames, how many gaps were a missed frame at 60 Hz, and the average time `update` took.
+final class PerfProbe {
+    private var last: TimeInterval?
+    private var windowStart: TimeInterval = 0
+    private var frames = 0
+    private var worst: TimeInterval = 0
+    private var missed = 0
+    private var updateTotal: TimeInterval = 0
+
+    func frame(at time: TimeInterval, updateTook: TimeInterval, scene: SKScene) {
+        defer { last = time }
+        guard let last else {
+            windowStart = time
+            return
+        }
+        let gap = time - last
+        frames += 1
+        worst = max(worst, gap)
+        if gap > 1.5 / 60 { missed += 1 }
+        updateTotal += updateTook
+        guard time - windowStart >= 3 else { return }
+        let scale = scene.view?.contentScaleFactor ?? 0
+        let line = String(format: "PERF fps=%.1f worst=%.1fms missed=%d update=%.2fms size=%.0fx%.0f@%.0fx",
+                          Double(frames) / (time - windowStart), worst * 1000, missed,
+                          updateTotal / Double(frames) * 1000, scene.size.width, scene.size.height, scale)
+        FileHandle.standardError.write(Data((line + "\n").utf8))
+        windowStart = time
+        frames = 0
+        worst = 0
+        missed = 0
+        updateTotal = 0
+    }
+}
+#endif

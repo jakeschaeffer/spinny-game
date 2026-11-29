@@ -75,6 +75,22 @@ final class GameModel {
             applyBumpers()
         }
     }
+    /// Apple TV only: resting a thumb on the remote's touch surface latches, without clicking. Off by
+    /// default: on a real remote a resting thumb drops out and brushes count, so clicks are the reliable way.
+    var touchToLatch: Bool {
+        didSet { defaults.set(touchToLatch, forKey: Keys.touchToLatch) }
+    }
+    /// Apple TV only: the delay, in seconds, between the game drawing a frame and a click made in
+    /// response reaching it. The game applies clicks that far in the past. Set by the calibration screen.
+    var inputDelay: Double {
+        didSet {
+            defaults.set(inputDelay, forKey: Keys.inputDelay)
+            applyInputDelay()
+        }
+    }
+    /// Apple TV only: while set, the remote's clicks go here (with the time each was made) instead of to
+    /// the menus. The calibration screen uses it.
+    @ObservationIgnored var calibrationTap: ((TimeInterval) -> Void)?
     var tracePath: Bool {
         didSet {
             defaults.set(tracePath, forKey: Keys.trace)
@@ -107,6 +123,8 @@ final class GameModel {
         static let haptics = "oneMoreLine.haptics"
         static let guide = "oneMoreLine.orbitGuide"
         static let trace = "oneMoreLine.tracePath"
+        static let touchToLatch = "oneMoreLine.touchToLatch"
+        static let inputDelay = "oneMoreLine.inputDelay"
         static let physics = "oneMoreLine.physics"
         static let speed = "oneMoreLine.speed"
         static let easyBumpers = "oneMoreLine.bumpers.easy"
@@ -125,6 +143,7 @@ final class GameModel {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         defaults.register(defaults: [Keys.sound: true, Keys.haptics: true, Keys.guide: true, Keys.trace: true, Keys.speed: 1.0,
+                                     Keys.touchToLatch: false, Keys.inputDelay: GameModel.defaultInputDelay,
                                      Keys.easyBumpers: true, Keys.lessonBumpers: true])
         let difficulty = defaults.string(forKey: Keys.difficulty).flatMap(Difficulty.init(rawValue:)) ?? .astro
         self.difficulty = difficulty
@@ -139,6 +158,8 @@ final class GameModel {
         hapticsEnabled = defaults.bool(forKey: Keys.haptics)
         showOrbitGuide = defaults.bool(forKey: Keys.guide)
         tracePath = defaults.bool(forKey: Keys.trace)
+        touchToLatch = defaults.bool(forKey: Keys.touchToLatch)
+        inputDelay = defaults.double(forKey: Keys.inputDelay)
         physics = defaults.data(forKey: Keys.physics).flatMap { try? JSONDecoder().decode(Physics.self, from: $0) } ?? Physics()
         gameSpeed = defaults.double(forKey: Keys.speed)
         scene = GameScene(size: CGSize(width: GameWorld.Tuning.width, height: 870))
@@ -151,8 +172,19 @@ final class GameModel {
         scene.tracesPath = tracePath
         scene.physics = physics
         scene.speedMultiplier = CGFloat(gameSpeed)
+        applyInputDelay()
         scene.showAttract()
         gameCenter.pendingBests = { [weak self] in self?.bests ?? [:] }
+    }
+
+    /// A typical TV out of the box: two frames to draw and show, and a few more of picture processing.
+    static let defaultInputDelay = 0.08
+
+    /// A phone's screen shows a touch's result at once, so only the TV compensates.
+    private func applyInputDelay() {
+        #if os(tvOS)
+        scene.inputDelay = inputDelay
+        #endif
     }
 
     /// The mode the screen is about: the one picked on the menu, otherwise the current run's.

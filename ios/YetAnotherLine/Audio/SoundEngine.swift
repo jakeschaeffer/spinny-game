@@ -15,6 +15,8 @@ final class SoundEngine {
     private let reverb = AVAudioUnitReverb()
     private let format = AVAudioFormat(standardFormatWithSampleRate: SoundEngine.sampleRate, channels: 2)!
     private var players: [AVAudioPlayerNode] = []
+    /// All engine and player work happens here, off the main thread. `cursor` belongs to it.
+    private let queue = DispatchQueue(label: "com.jakeschaeffer.onemoreline.sound", qos: .userInteractive)
     private var cursor = 0
     private var buffers: [Sound: AVAudioPCMBuffer] = [:]
 
@@ -37,7 +39,9 @@ final class SoundEngine {
         }
 
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
-                                               queue: .main) { [weak self] _ in self?.startIfNeeded() }
+                                               queue: nil) { [weak self] _ in
+            self?.queue.async { self?.startIfNeeded() }
+        }
 
         let format = format
         DispatchQueue.global(qos: .userInitiated).async {
@@ -49,24 +53,31 @@ final class SoundEngine {
             }
             DispatchQueue.main.async { self.buffers = rendered }
         }
-        startIfNeeded()
+        queue.async { self.startIfNeeded() }
     }
 
     func play(_ sound: Sound) {
         let key: Sound = if case let .combo(level) = sound { .combo(min(max(level, 2), SoundEngine.maxComboSound)) } else { sound }
         guard let buffer = buffers[key] else { return }
-        startIfNeeded()
-        guard engine.isRunning else { return }
-        let player = players[cursor]
-        cursor = (cursor + 1) % players.count
-        player.scheduleBuffer(buffer, at: nil, options: .interrupts)
-        if !player.isPlaying { player.play() }
+        // Starting the engine or a player can block for a frame or more (measured at up to 20 ms on an
+        // Apple TV), and sounds fire at the very moments a dropped frame shows: latching and launching.
+        queue.async { [self] in
+            startIfNeeded()
+            guard engine.isRunning else { return }
+            let player = players[cursor]
+            cursor = (cursor + 1) % players.count
+            player.scheduleBuffer(buffer, at: nil, options: .interrupts)
+            if !player.isPlaying { player.play() }
+        }
     }
 
+    /// Only ever called on `queue`.
     private func startIfNeeded() {
         guard !engine.isRunning else { return }
         try? AVAudioSession.sharedInstance().setActive(true)
-        try? engine.start()
+        guard (try? engine.start()) != nil else { return }
+        // Get every player running now, so the first sound through each one doesn't pay for it.
+        for player in players { player.play() }
     }
 
     // MARK: Synthesis
