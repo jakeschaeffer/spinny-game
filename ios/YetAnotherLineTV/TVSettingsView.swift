@@ -5,6 +5,7 @@ import SwiftUI
 struct TVSettingsView: View {
     @Bindable var model: GameModel
     @State private var confirmReset = false
+    @State private var calibrating = false
 
     var body: some View {
         ScrollView {
@@ -24,6 +25,11 @@ struct TVSettingsView: View {
 
                 header("Remote")
                 ToggleRow(title: "Touch to latch", systemImage: "hand.point.up.left.fill", isOn: $model.touchToLatch)
+                ActionRow(title: "Measure remote delay", systemImage: "metronome") { calibrating = true }
+                AdjustRow(title: "Remote delay", systemImage: "timer",
+                          value: $model.inputDelay, range: 0...0.25, step: 0.01,
+                          format: { $0 == 0 ? "Off" : "\(Int(($0 * 1000).rounded())) ms" })
+                footer("A TV shows the game a little late, so by the time you see the comet where you want it and click, it has moved on. The game makes up for it by taking each click this much earlier. Measure it once for your TV; turning on the TV's Game Mode first makes it smaller.")
                 footer("Hold the remote's click to latch and let go to launch; a game controller's A button works too. Touch to latch also latches while your thumb just rests on the touch surface. It can be jumpy: a light thumb drops out and a brush counts as a touch.")
 
                 header("Feel")
@@ -68,6 +74,9 @@ struct TVSettingsView: View {
         }
         .background(Color.spaceInk.opacity(0.97).ignoresSafeArea())
         .onExitCommand { model.showSettings = false }
+        .fullScreenCover(isPresented: $calibrating) {
+            TVCalibrationView(model: model) { calibrating = false }
+        }
         .confirmationDialog("Reset your best scores and combos in every mode?", isPresented: $confirmReset,
                             titleVisibility: .visible) {
             Button("Reset", role: .destructive) { model.resetBests() }

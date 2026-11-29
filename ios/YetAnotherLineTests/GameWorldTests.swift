@@ -306,4 +306,28 @@ final class GameWorldTests: XCTestCase {
         XCTAssertGreaterThan(tightestGap, GameWorld.Tuning.playerRadius * 2 + 10, "\(difficulty)")
         print("autopilot \(difficulty) scores: \(scores.sorted())")
     }
+
+    /// What delay compensation relies on: letting go a moment earlier and flying on lands close to where
+    /// a late release would have left the comet, but heading the way the earlier release aimed.
+    func testAnEarlierReleaseEndsNearTheLateOneButAimsWhereThePlayerMeant() {
+        let anchor = planet(1, x: 200, y: 100)
+        var world = GameWorld(viewHeight: viewHeight, player: CGPoint(x: 260, y: 100),
+                              velocity: CGVector(dx: 0, dy: 240), planets: [anchor])
+        _ = world.press()
+        _ = run(&world, seconds: 0.4)
+
+        var early = world
+        _ = early.release()
+        let aimed = early.velocity
+        _ = run(&early, seconds: 0.1)
+
+        var late = world
+        _ = run(&late, seconds: 0.1)
+        _ = late.release()
+
+        XCTAssertLessThan(early.player.distance(to: late.player), 12, "the correction should be a small nudge")
+        let turned = abs(atan2(late.velocity.dy, late.velocity.dx) - atan2(aimed.dy, aimed.dx))
+        XCTAssertGreaterThan(min(turned, 2 * .pi - turned), 0.3, "0.1 s late is a very different launch direction")
+        XCTAssertEqual(early.velocity.dx, aimed.dx, accuracy: 0.01)
+    }
 }

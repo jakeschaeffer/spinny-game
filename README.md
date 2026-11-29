@@ -17,6 +17,7 @@ A Swift rewrite of the game (SpriteKit for gameplay, SwiftUI for menus) with a d
 The `YetAnotherLineTV` scheme builds the game for Apple TV from the same code. The playfield is a column down the middle of the screen, with the score and tips either side.
 
 - Hold the Siri Remote's click to latch onto a planet and let go to launch; a game controller's A button works too. Play/Pause or Back pauses. Settings has an optional "Touch to latch" (a resting thumb latches without clicking). It is off by default because it was jumpy on a real remote.
+- A TV shows the game late, which matters most when letting go: at these spin speeds 100 ms is tens of degrees of launch direction. The game takes each click a set time in the past (`GameScene.applyInput` rewinds the world, applies it and replays). Settings → Measure remote delay finds that time for your TV; it starts at 80 ms.
 - Shared game code is in `ios/YetAnotherLine/`; the TV's screens, remote handling and icon are in `ios/YetAnotherLineTV/`. The iPhone's screens are wrapped in `#if os(iOS)`.
 - Run it: open the project, pick the `YetAnotherLineTV` scheme and an Apple TV or Apple TV simulator.
 - Tests: `xcodebuild test -project ios/YetAnotherLine.xcodeproj -scheme YetAnotherLineTV -destination 'platform=tvOS Simulator,name=Apple TV 4K (4th generation) (at 1080p)'` drives the app with the remote's buttons. The touch surface can't be scripted, so "Touch to latch" isn't covered.

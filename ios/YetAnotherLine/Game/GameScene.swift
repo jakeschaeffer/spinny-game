@@ -42,6 +42,11 @@ final class GameScene: SKScene {
     var physics = Physics() {
         didSet { world.physics = physics }
     }
+    /// Real seconds between the game drawing a frame and the player's reaction to it arriving back:
+    /// the TV's picture processing plus the remote. Inputs are applied that far in the past. See `applyInput`.
+    var inputDelay: TimeInterval = 0
+    /// Recent states of the world, oldest first, for applying an input in the past.
+    private var history: [GameWorld] = []
 
     private(set) var mode: Mode = .attract
     /// Whether the run is the learning mode: no best scores, a finish line, and the orbit guide always on.
@@ -250,6 +255,7 @@ final class GameScene: SKScene {
             node.removeAllActions()
             node.alpha = 1
         }
+        history.removeAll()
         trace = Trace()
         traceNode.reset()
         shownEggs.removeAll()
@@ -266,41 +272,78 @@ final class GameScene: SKScene {
     // MARK: Input
 
     /// Something started holding. The comet latches on the first hold and stays latched until the last ends.
-    func holdBegan(_ id: AnyHashable) {
+    /// `age` is how long ago the input happened, in real seconds, when that's known.
+    func holdBegan(_ id: AnyHashable, age: TimeInterval = 0) {
         guard mode == .playing, !isGamePaused else { return }
         let wasIdle = holds.isEmpty
         holds.insert(id)
-        if wasIdle { pressDown() }
+        if wasIdle { pressDown(delay: inputDelay + age) }
     }
 
-    func holdEnded(_ id: AnyHashable) {
+    func holdEnded(_ id: AnyHashable, age: TimeInterval = 0) {
         guard holds.remove(id) != nil else { return }
-        if holds.isEmpty, mode == .playing { liftUp() }
+        if holds.isEmpty, mode == .playing { liftUp(delay: inputDelay + age) }
     }
 
     // On Apple TV the remote's touches and clicks arrive through `RemoteWindow` instead.
     #if !os(tvOS)
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        touches.forEach(holdBegan)
+        touches.forEach { holdBegan($0) }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        touches.forEach(holdEnded)
+        touches.forEach { holdEnded($0) }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        touches.forEach(holdEnded)
+        touches.forEach { holdEnded($0) }
     }
     #endif
 
-    private func pressDown() {
-        handle(world.press())
+    private func pressDown(delay: TimeInterval = 0) {
+        applyInput(delay: delay) { $0.press() }
         player.setHolding(true)
     }
 
-    private func liftUp() {
-        handle(world.release())
+    private func liftUp(delay: TimeInterval = 0) {
+        applyInput(delay: delay) { $0.release() }
         player.setHolding(false)
+    }
+
+    /// Applies a press or release `delay` real seconds in the past, then replays the world up to now.
+    ///
+    /// On a TV the player reacts to a picture that is already old, and the reaction takes time to come
+    /// back. Letting go "now" would launch from wherever the comet has swung to since, tens of degrees
+    /// round from where the player saw it. So the world goes back to what was on screen at the time,
+    /// takes the input there, and catches up. The comet ends a few units from where it was drawn, on
+    /// the path the player meant.
+    private func applyInput(delay: TimeInterval, _ input: (inout GameWorld) -> [WorldEvent]) {
+        let lag = min(max(delay, 0), GameScene.maxInputDelay) * Double(runSpeed)
+        // History starts again at each input, so this never goes back past the previous one.
+        guard lag > 0.002, !world.isDead, var past = history.last(where: { $0.time <= world.time - lag }) ?? history.first,
+              past.time < world.time else {
+            handle(input(&world))
+            history.removeAll()
+            return
+        }
+        let now = world.time
+        var events = GameScene.run(&past, until: now - lag)
+        events += input(&past)
+        events += GameScene.run(&past, until: now)
+        world = past
+        history.removeAll()
+        handle(events)
+    }
+
+    /// The longest delay worth correcting for. Past this the comet's jump would show.
+    static let maxInputDelay: TimeInterval = 0.3
+
+    private static func run(_ world: inout GameWorld, until time: TimeInterval) -> [WorldEvent] {
+        var events: [WorldEvent] = []
+        while !world.isDead, time - world.time > 1e-6 {
+            events += world.step(min(GameWorld.Tuning.fixedStep, time - world.time))
+        }
+        return events
     }
 
     // MARK: Frame loop
@@ -353,6 +396,11 @@ final class GameScene: SKScene {
         if !world.isDead {
             trail.add(world.player, at: clock)
             if mode == .playing { recordTrace(world.player) }
+        }
+        if mode == .playing, inputDelay > 0, !world.isDead {
+            history.append(world)
+            let oldest = world.time - GameScene.maxInputDelay * Double(runSpeed) - 0.1
+            if let keep = history.lastIndex(where: { $0.time <= oldest }), keep > 0 { history.removeFirst(keep) }
         }
     }
 

@@ -17,8 +17,8 @@ struct GameView: UIViewRepresentable {
 
     func updateUIView(_ view: ScaledSKView, context: Context) {}
 
-    /// Pixels per point to draw at. 1 is 1080p.
-    static var renderScale: CGFloat {
+    /// Pixels per point to draw at (1 is 1080p), or nil for the screen's own.
+    static var renderScale: CGFloat? {
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         if let index = arguments.firstIndex(of: "-scale"), arguments.indices.contains(index + 1),
@@ -26,23 +26,21 @@ struct GameView: UIViewRepresentable {
             return CGFloat(scale)
         }
         #endif
-        return UIScreen.main.scale
+        return nil
     }
 }
 
-/// An `SKView` that keeps its own drawing scale: UIKit resets it to the screen's when the view joins a window.
+/// An `SKView` that can keep a drawing scale of its own: UIKit resets it to the screen's when the view joins a window.
 final class ScaledSKView: SKView {
-    var renderScale: CGFloat = 1 {
-        didSet { contentScaleFactor = renderScale }
-    }
+    var renderScale: CGFloat?
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        contentScaleFactor = renderScale
+        if let renderScale { contentScaleFactor = renderScale }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if contentScaleFactor != renderScale { contentScaleFactor = renderScale }
+        if let renderScale, contentScaleFactor != renderScale { contentScaleFactor = renderScale }
     }
 }
