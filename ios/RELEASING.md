@@ -130,7 +130,7 @@ The Apple TV app is the `YetAnotherLineTV` target in the same project. It has no
 
 Before the first upload:
 
-1. Try it on a real Apple TV. The simulator tests cover clicks, focus and pausing, but not the remote's touch surface, which is how most people will play.
+1. Play it on a real Apple TV (it has run on an Apple TV 4K 1st generation at a steady 60 fps). The simulator tests cover clicks, focus and pausing.
 2. In App Store Connect, add tvOS as a platform to the existing app (the "+" next to the platform list on the app's page).
 3. Archive with `-scheme YetAnotherLineTV -destination 'generic/platform=tvOS'` and export as for iOS. tvOS needs its own screenshots (1920 × 1080 or 3840 × 2160).
 

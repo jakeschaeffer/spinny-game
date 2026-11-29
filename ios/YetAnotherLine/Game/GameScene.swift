@@ -97,6 +97,8 @@ final class GameScene: SKScene {
 
     #if DEBUG
     private let debugAutopilot = ProcessInfo.processInfo.arguments.contains("-autopilot")
+    /// `-perf` prints the frame rate every few seconds, to measure on a real device.
+    private var perf: PerfProbe? = ProcessInfo.processInfo.arguments.contains("-perf") ? PerfProbe() : nil
     /// `-eggs` shows the easter eggs at a tenth of their heights, to check them quickly.
     private let eggHeightScale = ProcessInfo.processInfo.arguments.contains("-eggs") ? 10 : 1
     #else
@@ -304,6 +306,10 @@ final class GameScene: SKScene {
     // MARK: Frame loop
 
     override func update(_ currentTime: TimeInterval) {
+        #if DEBUG
+        let updateStarted = CACurrentMediaTime()
+        defer { perf?.frame(at: currentTime, updateTook: CACurrentMediaTime() - updateStarted, scene: self) }
+        #endif
         let dt = min(currentTime - (lastUpdateTime ?? currentTime), 1.0 / 20.0)
         lastUpdateTime = currentTime
         if isGamePaused {
@@ -653,3 +659,40 @@ final class GameScene: SKScene {
         ]))
     }
 }
+
+#if DEBUG
+/// Counts frames and prints a summary every three seconds: frames per second, the longest gap between
+/// frames, how many gaps were a missed frame at 60 Hz, and the average time `update` took.
+final class PerfProbe {
+    private var last: TimeInterval?
+    private var windowStart: TimeInterval = 0
+    private var frames = 0
+    private var worst: TimeInterval = 0
+    private var missed = 0
+    private var updateTotal: TimeInterval = 0
+
+    func frame(at time: TimeInterval, updateTook: TimeInterval, scene: SKScene) {
+        defer { last = time }
+        guard let last else {
+            windowStart = time
+            return
+        }
+        let gap = time - last
+        frames += 1
+        worst = max(worst, gap)
+        if gap > 1.5 / 60 { missed += 1 }
+        updateTotal += updateTook
+        guard time - windowStart >= 3 else { return }
+        let scale = scene.view?.contentScaleFactor ?? 0
+        let line = String(format: "PERF fps=%.1f worst=%.1fms missed=%d update=%.2fms size=%.0fx%.0f@%.0fx",
+                          Double(frames) / (time - windowStart), worst * 1000, missed,
+                          updateTotal / Double(frames) * 1000, scene.size.width, scene.size.height, scale)
+        FileHandle.standardError.write(Data((line + "\n").utf8))
+        windowStart = time
+        frames = 0
+        worst = 0
+        missed = 0
+        updateTotal = 0
+    }
+}
+#endif

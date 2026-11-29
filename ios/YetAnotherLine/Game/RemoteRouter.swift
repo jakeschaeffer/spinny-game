@@ -1,7 +1,7 @@
 import Foundation
 
 /// Decides what each Siri Remote touch and button press does on Apple TV. During a run the game claims
-/// them: resting a thumb on the touch surface (or holding a click) latches, and Play/Pause or Back
+/// them: holding a click latches (so does a resting thumb, if that setting is on), and Play/Pause or Back
 /// pauses. The rest of the time they pass through to the menus.
 ///
 /// An input belongs to whoever saw it begin, for its whole life. That keeps the end of the click that

@@ -119,7 +119,7 @@ struct RemoteHowTo {
     let touch: Bool
 
     var hold: (action: String, detail: String) {
-        touch ? ("TOUCH", "the remote to orbit") : ("HOLD", "the click to orbit")
+        touch ? ("TOUCH", "the remote to orbit") : ("HOLD", "a click to orbit")
     }
 
     var release: (action: String, detail: String) {

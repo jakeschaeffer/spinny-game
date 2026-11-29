@@ -75,7 +75,8 @@ final class GameModel {
             applyBumpers()
         }
     }
-    /// Apple TV only: resting a thumb on the remote's touch surface latches, without clicking.
+    /// Apple TV only: resting a thumb on the remote's touch surface latches, without clicking. Off by
+    /// default: on a real remote a resting thumb drops out and brushes count, so clicks are the reliable way.
     var touchToLatch: Bool {
         didSet { defaults.set(touchToLatch, forKey: Keys.touchToLatch) }
     }
@@ -130,7 +131,7 @@ final class GameModel {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         defaults.register(defaults: [Keys.sound: true, Keys.haptics: true, Keys.guide: true, Keys.trace: true, Keys.speed: 1.0,
-                                     Keys.touchToLatch: true,
+                                     Keys.touchToLatch: false,
                                      Keys.easyBumpers: true, Keys.lessonBumpers: true])
         let difficulty = defaults.string(forKey: Keys.difficulty).flatMap(Difficulty.init(rawValue:)) ?? .astro
         self.difficulty = difficulty

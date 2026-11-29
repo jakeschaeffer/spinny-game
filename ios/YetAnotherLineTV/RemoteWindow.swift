@@ -1,7 +1,7 @@
 import UIKit
 
-/// Feeds the Siri Remote to the game. During a run a thumb resting on the touch surface latches (no
-/// click needed), a click latches too, and Play/Pause or Back pauses. Outside a run everything goes on
+/// Feeds the Siri Remote to the game. During a run a held click latches, Play/Pause or Back pauses, and
+/// with "Touch to latch" on a thumb resting on the touch surface latches too. Outside a run everything goes on
 /// to the menus as usual. `RemoteRouter` makes the decisions; this applies them.
 final class RemoteWindow: UIWindow {
     weak var model: GameModel?

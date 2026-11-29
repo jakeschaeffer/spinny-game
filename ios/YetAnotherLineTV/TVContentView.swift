@@ -7,7 +7,7 @@ struct TVContentView: View {
 
     var body: some View {
         ZStack {
-            SpriteView(scene: model.scene, preferredFramesPerSecond: 120)
+            GameView(scene: model.scene)
                 .ignoresSafeArea()
 
             if model.phase == .playing || model.phase == .paused {

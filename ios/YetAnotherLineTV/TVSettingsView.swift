@@ -24,7 +24,7 @@ struct TVSettingsView: View {
 
                 header("Remote")
                 ToggleRow(title: "Touch to latch", systemImage: "hand.point.up.left.fill", isOn: $model.touchToLatch)
-                footer("On: rest your thumb on the remote's touch surface to latch, and lift it to launch. Off: hold a click instead. Clicking always works, and so does a game controller's A button.")
+                footer("Hold the remote's click to latch and let go to launch; a game controller's A button works too. Touch to latch also latches while your thumb just rests on the touch surface. It can be jumpy: a light thumb drops out and a brush counts as a touch.")
 
                 header("Feel")
                 ToggleRow(title: "Sound", systemImage: "speaker.wave.2.fill", isOn: $model.soundEnabled)

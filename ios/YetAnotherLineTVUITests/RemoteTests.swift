@@ -1,8 +1,7 @@
 import XCTest
 
-/// Drives the Apple TV app with the Siri Remote's buttons. The remote's touch surface can't be scripted,
-/// so "touch to latch" itself still needs trying on a real Apple TV; these cover clicks, focus and pausing,
-/// which reach the game by the same route (`RemoteWindow`).
+/// Drives the Apple TV app with the Siri Remote's buttons: clicks, focus and pausing. The remote's touch
+/// surface can't be scripted, so the optional "Touch to latch" setting isn't covered here.
 final class RemoteTests: XCTestCase {
     private let app = XCUIApplication()
     private let remote = XCUIRemote.shared
@@ -57,7 +56,7 @@ final class RemoteTests: XCTestCase {
         remote.press(.down)
         XCTAssertTrue(waitForFocus(on: "LEARN TO FLY"))
         remote.press(.select)
-        XCTAssertTrue(app.staticTexts["TOUCH TO LATCH"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["HOLD TO LATCH"].waitForExistence(timeout: 5))
 
         let launched = app.staticTexts.matching(NSPredicate(format: "label IN %@", [
             "LATCH THE NEXT ONE", "BUMPERS ARE ON", "MIND THE WALLS", "CLIMB TO 150",

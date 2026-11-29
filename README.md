@@ -16,11 +16,12 @@ A Swift rewrite of the game (SpriteKit for gameplay, SwiftUI for menus) with a d
 
 The `YetAnotherLineTV` scheme builds the game for Apple TV from the same code. The playfield is a column down the middle of the screen, with the score and tips either side.
 
-- Rest your thumb on the Siri Remote's touch surface to latch onto a planet and lift it to launch; no click needed. Holding a click works too, as does a game controller's A button. Play/Pause or Back pauses. "Touch to latch" can be turned off in the app's Settings.
+- Hold the Siri Remote's click to latch onto a planet and let go to launch; a game controller's A button works too. Play/Pause or Back pauses. Settings has an optional "Touch to latch" (a resting thumb latches without clicking). It is off by default because it was jumpy on a real remote.
 - Shared game code is in `ios/YetAnotherLine/`; the TV's screens, remote handling and icon are in `ios/YetAnotherLineTV/`. The iPhone's screens are wrapped in `#if os(iOS)`.
 - Run it: open the project, pick the `YetAnotherLineTV` scheme and an Apple TV or Apple TV simulator.
-- Tests: `xcodebuild test -project ios/YetAnotherLine.xcodeproj -scheme YetAnotherLineTV -destination 'platform=tvOS Simulator,name=Apple TV 4K (4th generation) (at 1080p)'` drives the app with the remote's buttons. The touch surface can't be scripted, so try touch-to-latch on a real Apple TV.
-- Debug builds also accept `-noGameCenter` (skips the sign-in screen) and `-screen pause|settings|lesson|play` (opens that screen at launch).
+- Tests: `xcodebuild test -project ios/YetAnotherLine.xcodeproj -scheme YetAnotherLineTV -destination 'platform=tvOS Simulator,name=Apple TV 4K (4th generation) (at 1080p)'` drives the app with the remote's buttons. The touch surface can't be scripted, so "Touch to latch" isn't covered.
+- Debug builds also accept `-noGameCenter` (skips the sign-in screen), `-screen pause|settings|lesson|play` (opens that screen at launch), `-perf` (prints the frame rate to the console every three seconds) and `-scale 1` (draws at 1080p).
+- Frame rate, measured on an Apple TV 4K (1st generation, A10X) at 4K: a steady 60 fps with no missed frames. Two things got it there. The game draws in a plain `SKView` (`GameView`) because SwiftUI's `SpriteView` ran at about 54 fps with 50–80 ms hitches. Sounds are scheduled off the main thread because starting a player blocked it for up to 20 ms, right when you latch or launch.
 - The icon and Top Shelf images are drawn by `swift Tools/TVArt.swift`, run from `ios/`.
 
 ## Web version
