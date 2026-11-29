@@ -217,10 +217,8 @@ func topShelf(_ ctx: CGContext, _ size: CGSize) {
     drawPlanet(ctx, center: planet, radius: 120)
     drawLine(ctx, planet: planet, orbit: 205, head: CGPoint(x: size.width - 190, y: 590), width: 8)
     let x = size.width * 0.5 - 760
-    drawText(ctx, "YET ANOTHER", at: CGPoint(x: x + 6, y: 470), size: 46, weight: .bold, kern: 14, color: rgb(0xFFFFFF, 0.78))
-    drawGradientText(ctx, "LINE", at: CGPoint(x: x, y: 250), size: 230, kern: 8)
-    drawText(ctx, "SWING THROUGH THE STARS", at: CGPoint(x: x + 6, y: 180), size: 26, weight: .semibold, kern: 8,
-             color: rgb(0x67E8F9, 0.9))
+    drawText(ctx, "YET ANOTHER", at: CGPoint(x: x + 6, y: 452), size: 46, weight: .bold, kern: 14, color: rgb(0xFFFFFF, 0.78))
+    drawGradientText(ctx, "LINE", at: CGPoint(x: x, y: 232), size: 230, kern: 8)
 }
 
 for (name, width) in [("Top Shelf Image", 1920), ("Top Shelf Image Wide", 2320)] as [(String, CGFloat)] {
